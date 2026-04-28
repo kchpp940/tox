@@ -148,7 +148,13 @@ def env_run_create_flags(parser: ArgumentParser, mode: str) -> None:
         )
 
 
-def report(start: float, runs: list[ToxEnvRunResult], is_colored: bool, verbosity: int) -> int:  # noqa: FBT001
+def report(
+    start: float,
+    runs: list[ToxEnvRunResult],
+    is_colored: bool,  # noqa: FBT001
+    verbosity: int,
+    skipped_due_to_fail_fast: list[str] | None = None,
+) -> int:
     def _print(color_: int, message: str) -> None:
         if verbosity:
             print(f"{color_ if is_colored else ''}{message}{Fore.RESET if is_colored else ''}")  # noqa: T201
@@ -163,6 +169,13 @@ def report(start: float, runs: list[ToxEnvRunResult], is_colored: bool, verbosit
         msg, color = _get_outcome_message(run)
         out = f"  {run.name}: {msg} ({run.duration:.2f}{f'=setup[{setup:.2f}]{extra}' if extra else ''} seconds)"
         _print(color, out)
+
+    if skipped_due_to_fail_fast:
+        env_names = ", ".join(skipped_due_to_fail_fast)
+        _print(
+            Fore.YELLOW,
+            f"  Stopped scheduling new environments due to parallel-fail-fast. Skipped: {env_names}",
+        )
 
     duration = time.monotonic() - start
     all_good = all(successful) and not all(skipped)
@@ -210,8 +223,16 @@ def _print_unused(is_colored: bool, section: str, unused: list[str]) -> None:  #
     print(f"{Fore.YELLOW if is_colored else ''}{msg}{Fore.RESET if is_colored else ''}")  # noqa: T201
 
 
-def execute(state: State, max_workers: int | None, has_spinner: bool, live: bool) -> int:  # noqa: FBT001
+def execute(
+    state: State,
+    max_workers: int | None,
+    has_spinner: bool,  # noqa: FBT001
+    live: bool,  # noqa: FBT001
+    *,
+    parallel_fail_fast: bool = False,
+) -> int:
     interrupt, done = Event(), Event()
+    stop_scheduling: Event = Event()
     results: list[ToxEnvRunResult] = []
     future_to_env: dict[Future[ToxEnvRunResult], ToxEnv] = {}
     state.envs.ensure_only_run_env_is_active()
@@ -224,7 +245,19 @@ def execute(state: State, max_workers: int | None, has_spinner: bool, live: bool
         thread = Thread(
             target=_queue_and_wait,
             name="tox-interrupt",
-            args=(state, to_run_list, results, future_to_env, interrupt, done, max_workers, spinner, live),
+            args=(
+                state,
+                to_run_list,
+                results,
+                future_to_env,
+                interrupt,
+                stop_scheduling,
+                done,
+                max_workers,
+                spinner,
+                live,
+                parallel_fail_fast,
+            ),
         )
         thread.start()
         try:
@@ -246,6 +279,7 @@ def execute(state: State, max_workers: int | None, has_spinner: bool, live: bool
     finally:
         name_to_run = {r.name: r for r in results}
         ordered_results: list[ToxEnvRunResult] = []
+        skipped_due_to_fail_fast: list[str] = []
         for env in to_run_list:
             if env in name_to_run:
                 ordered_results.append(name_to_run[env])
@@ -253,6 +287,8 @@ def execute(state: State, max_workers: int | None, has_spinner: bool, live: bool
                 ordered_results.append(
                     ToxEnvRunResult(name=env, skipped=True, code=-2, outcomes=[], duration=MISS_DURATION)
                 )
+                if stop_scheduling.is_set():
+                    skipped_due_to_fail_fast.append(env)
         # add results for unavailable environments
         ordered_results.extend(
             ToxEnvRunResult(name=env_name, skipped=False, code=0, outcomes=[], duration=MISS_DURATION, unavailable=True)
@@ -269,6 +305,7 @@ def execute(state: State, max_workers: int | None, has_spinner: bool, live: bool
             ordered_results,
             state.conf.options.is_colored,
             state.conf.options.verbosity,
+            skipped_due_to_fail_fast,
         )
         if has_previous:
             signal(SIGINT, previous)
@@ -307,10 +344,12 @@ def _queue_and_wait(  # noqa: C901, PLR0913, PLR0915, PLR0912
     results: list[ToxEnvRunResult],
     future_to_env: dict[Future[ToxEnvRunResult], ToxEnv],
     interrupt: Event,
+    stop_scheduling: Event,
     done: Event,
     max_workers: int | None,
     spinner: ToxSpinner,
     live: bool,  # noqa: FBT001
+    parallel_fail_fast: bool,  # noqa: FBT001
 ) -> None:
     try:  # noqa: PLR1702
         options = state._options  # noqa: SLF001
@@ -385,8 +424,16 @@ def _queue_and_wait(  # noqa: C901, PLR0913, PLR0915, PLR0912
                                 env_list = []
                                 for pending_future in list(future_to_env.keys()):
                                     pending_future.cancel()
+                            elif (
+                                result.code != Outcome.OK
+                                and not result.ignore_outcome
+                                and parallel_fail_fast
+                                and not interrupt.is_set()
+                            ):
+                                stop_scheduling.set()
+                                env_list = []
 
-                    if not interrupt.is_set() and not env_list:
+                    if not interrupt.is_set() and not stop_scheduling.is_set() and not env_list:
                         env_list = next(envs_to_run_generator, [])
                     # if nothing running and nothing more to run we're done
                     final_run = not env_list and not future_to_env

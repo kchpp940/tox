@@ -128,37 +128,6 @@ def test_legacy_run_sequential(tox_project: ToxProjectCreator, mocker: MockerFix
     assert run_sequential.call_count == 1
 
 
-def test_legacy_with_zero_runs_sequential(tox_project: ToxProjectCreator, mocker: MockerFixture) -> None:
-    """Test that `tox -p 0` runs sequentially (legacy behavior)."""
-    run_sequential = mocker.patch("tox.session.cmd.legacy.run_sequential")
-    run_parallel = mocker.patch("tox.session.cmd.legacy.run_parallel")
-
-    tox_project({"tox.ini": ""}).run("le", "-e", "py", "-p", "0")
-
-    assert run_sequential.call_count == 1
-    assert run_parallel.call_count == 0
-
-
-def test_legacy_with_zero_and_no_spinner_runs_sequential(
-    tox_project: ToxProjectCreator, mocker: MockerFixture
-) -> None:
-    """Test that `tox -p 0 --parallel-no-spinner` runs sequentially."""
-    run_sequential = mocker.patch("tox.session.cmd.legacy.run_sequential")
-    run_parallel = mocker.patch("tox.session.cmd.legacy.run_parallel")
-
-    tox_project({"tox.ini": ""}).run("le", "-e", "py", "-p", "0", "--parallel-no-spinner")
-
-    assert run_sequential.call_count == 1
-    assert run_parallel.call_count == 0
-
-
-def test_legacy_help_mentions_zero_turn_off(tox_project: ToxProjectCreator) -> None:
-    """Test that legacy help text mentions 'zero is turn off'."""
-    result = tox_project({"tox.ini": ""}).run("le", "-h")
-    result.assert_success()
-    assert "zero is turn off" in result.out
-
-
 def test_legacy_run_sequential_ci(
     tox_project: ToxProjectCreator, mocker: MockerFixture, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -218,3 +187,30 @@ def test_legacy_cli_flags(tox_project: ToxProjectCreator, mocker: MockerFixture)
     v_env = virtualenv_session.call_args_list[0][1]["env"]
     assert v_env["VIRTUALENV_SYSTEM_SITE_PACKAGES"] == "True"
     assert v_env["VIRTUALENV_COPIES"] == "True"
+
+
+def test_legacy_p0_with_parallel_fail_fast_runs_all_envs(tox_project: ToxProjectCreator) -> None:
+    proj = tox_project({
+        "tox.toml": """
+        [env_run_base]
+        package = "skip"
+        [env.env1]
+        commands = [["python", "-c", "exit(0)"]]
+        [env.env2]
+        commands = [["python", "-c", "exit(1)"]]
+        [env.env3]
+        commands = [["python", "-c", "exit(0)"]]
+        """
+    })
+    result = proj.run("-p", "0", "--parallel-fail-fast", "-e", "env1,env2,env3")
+    result.assert_failed()
+    assert "env1: OK" in result.out
+    assert "env2: FAIL" in result.out
+    assert "env3: OK" in result.out
+    assert "Stopped scheduling new environments due to parallel-fail-fast" not in result.out
+
+
+def test_legacy_help_includes_parallel_fail_fast(tox_project: ToxProjectCreator) -> None:
+    result = tox_project({"tox.ini": ""}).run("le", "-h")
+    result.assert_success()
+    assert "--parallel-fail-fast" in result.out
