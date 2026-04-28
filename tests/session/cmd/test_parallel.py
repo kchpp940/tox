@@ -48,6 +48,10 @@ def test_parse_num_processes_minus_one() -> None:
         parse_num_processes("-1")
 
 
+def test_parse_num_processes_zero() -> None:
+    assert parse_num_processes("0") == 0
+
+
 def test_parallel_general(tox_project: ToxProjectCreator, monkeypatch: MonkeyPatch, mocker: MockerFixture) -> None:
     def setup(self: ToxEnv) -> None:
         if self.name == "f":
@@ -267,3 +271,35 @@ def test_no_capture_short_flag_with_parallel_fails(tox_project: ToxProjectCreato
     ini = "[testenv]\npackage=skip\ncommands=python --version"
     result = tox_project({"tox.ini": ini}).run("p", "-e", "py", "-i")
     result.assert_failed()
+
+
+def test_parallel_with_zero_fails(tox_project: ToxProjectCreator) -> None:
+    """Test that `tox p -p 0` fails with a clear error message."""
+    ini = "[testenv]\npackage=skip\ncommands=python --version"
+    result = tox_project({"tox.ini": ini}).run("p", "-e", "py", "-p", "0")
+    result.assert_failed()
+    assert "-p 0' is not allowed in run-parallel mode" in str(result.code)
+
+
+def test_run_parallel_with_zero_fails(tox_project: ToxProjectCreator) -> None:
+    """Test that `tox run-parallel -p 0` fails with a clear error message."""
+    ini = "[testenv]\npackage=skip\ncommands=python --version"
+    result = tox_project({"tox.ini": ini}).run("run-parallel", "-e", "py", "-p", "0")
+    result.assert_failed()
+    assert "-p 0' is not allowed in run-parallel mode" in str(result.code)
+
+
+def test_parallel_with_zero_and_no_spinner_fails(tox_project: ToxProjectCreator) -> None:
+    """Test that `tox p -p 0 --parallel-no-spinner` fails with a clear error message."""
+    ini = "[testenv]\npackage=skip\ncommands=python --version"
+    result = tox_project({"tox.ini": ini}).run("p", "-e", "py", "-p", "0", "--parallel-no-spinner")
+    result.assert_failed()
+    assert "-p 0' is not allowed in run-parallel mode" in str(result.code)
+
+
+def test_parallel_help_does_not_mention_zero(tox_project: ToxProjectCreator) -> None:
+    """Test that run-parallel help text does NOT mention 'zero is turn off'."""
+    result = tox_project({"tox.ini": ""}).run("p", "-h")
+    result.assert_success()
+    assert "zero is turn off" not in result.out
+    assert "Use 'tox run' for sequential execution" in result.out

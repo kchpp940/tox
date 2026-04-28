@@ -54,13 +54,23 @@ def parallel_flags(
     no_args: bool = False,  # noqa: FBT001, FBT002
     *,
     default_spinner: bool = False,
+    include_zero_help: bool = False,  # noqa: FBT001, FBT002
 ) -> None:
+    if include_zero_help:
+        help_text = (
+            "run tox environments in parallel, the argument controls limit: all,"
+            " auto - cpu count, some positive number, zero is turn off"
+        )
+    else:
+        help_text = (
+            "run tox environments in parallel, the argument controls limit: all,"
+            " auto - cpu count, some positive number. Use 'tox run' for sequential execution."
+        )
     our.add_argument(
         "-p",
         "--parallel",
         dest="parallel",
-        help="run tox environments in parallel, the argument controls limit: all,"
-        " auto - cpu count, some positive number, zero is turn off",
+        help=help_text,
         action="store",
         type=parse_num_processes,
         default=default_parallel,
@@ -89,9 +99,12 @@ def run_parallel(state: State) -> int:
     if option.no_capture:
         msg = "--no-capture cannot be used with parallel mode"
         raise SystemExit(msg)
+    if option.parallel == 0:
+        msg = "'-p 0' is not allowed in run-parallel mode. To run sequentially, use 'tox run' instead of 'tox p' or 'tox run-parallel'."
+        raise SystemExit(msg)
     return execute(
         state,
-        max_workers=auto_detect_cpus() if option.parallel == 0 else option.parallel,
+        max_workers=option.parallel,
         has_spinner=option.parallel_no_spinner is False and option.parallel_live is False,
         live=option.parallel_live,
     )
