@@ -11,7 +11,13 @@ from unittest import mock
 import pytest
 
 from tox.session.cmd.run import parallel
-from tox.session.cmd.run.parallel import parse_num_processes
+from tox.session.cmd.run.parallel import (
+    calculate_has_spinner,
+    calculate_max_workers_run_parallel,
+    legacy_should_use_parallel,
+    parse_num_processes,
+    validate_no_capture_for_parallel,
+)
 from tox.tox_env.api import ToxEnv
 from tox.tox_env.errors import Fail
 from tox.util.cpu import auto_detect_cpus
@@ -46,6 +52,84 @@ def test_parse_num_processes_not_number() -> None:
 def test_parse_num_processes_minus_one() -> None:
     with pytest.raises(ArgumentTypeError, match="value must be positive"):
         parse_num_processes("-1")
+
+
+def test_calculate_max_workers_run_parallel_zero_becomes_auto() -> None:
+    """In run-parallel entry, parallel=0 means auto-detect CPUs."""
+    expected = auto_detect_cpus()
+    assert calculate_max_workers_run_parallel(0) == expected
+
+
+def test_calculate_max_workers_run_parallel_positive_passthrough() -> None:
+    """Positive numbers pass through unchanged."""
+    assert calculate_max_workers_run_parallel(4) == 4
+    assert calculate_max_workers_run_parallel(1) == 1
+
+
+def test_calculate_max_workers_run_parallel_none_is_unlimited() -> None:
+    """None (from "all") means unlimited workers."""
+    assert calculate_max_workers_run_parallel(None) is None
+
+
+def test_calculate_has_spinner_default_enabled() -> None:
+    """Spinner is enabled by default."""
+    assert calculate_has_spinner(parallel_no_spinner=False, parallel_live=False) is True
+
+
+def test_calculate_has_spinner_disabled_by_no_spinner() -> None:
+    """--parallel-no-spinner disables spinner."""
+    assert calculate_has_spinner(parallel_no_spinner=True, parallel_live=False) is False
+
+
+def test_calculate_has_spinner_disabled_by_live() -> None:
+    """--parallel-live disables spinner (live output and spinner don't mix)."""
+    assert calculate_has_spinner(parallel_no_spinner=False, parallel_live=True) is False
+
+
+def test_calculate_has_spinner_both_flags_disabled() -> None:
+    """Both flags set: spinner is disabled."""
+    assert calculate_has_spinner(parallel_no_spinner=True, parallel_live=True) is False
+
+
+def test_legacy_should_use_parallel_zero_is_false() -> None:
+    """In legacy entry, parallel=0 means sequential."""
+    from argparse import Namespace
+
+    options = Namespace(parallel=0)
+    assert legacy_should_use_parallel(options) is False
+
+
+def test_legacy_should_use_parallel_none_is_true() -> None:
+    """In legacy entry, parallel=None ("all") means parallel."""
+    from argparse import Namespace
+
+    options = Namespace(parallel=None)
+    assert legacy_should_use_parallel(options) is True
+
+
+def test_legacy_should_use_parallel_positive_is_true() -> None:
+    """In legacy entry, parallel=N (N>0) means parallel."""
+    from argparse import Namespace
+
+    options = Namespace(parallel=4)
+    assert legacy_should_use_parallel(options) is True
+
+
+def test_validate_no_capture_for_parallel_no_capture_raises() -> None:
+    """--no-capture with parallel raises SystemExit."""
+    from argparse import Namespace
+
+    options = Namespace(no_capture=True)
+    with pytest.raises(SystemExit, match="--no-capture cannot be used with parallel mode"):
+        validate_no_capture_for_parallel(options)
+
+
+def test_validate_no_capture_for_parallel_no_capture_false_passes() -> None:
+    """no_capture=False passes validation."""
+    from argparse import Namespace
+
+    options = Namespace(no_capture=False)
+    validate_no_capture_for_parallel(options)
 
 
 def test_parallel_general(tox_project: ToxProjectCreator, monkeypatch: MonkeyPatch, mocker: MockerFixture) -> None:

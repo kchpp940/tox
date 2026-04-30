@@ -9,7 +9,7 @@ from tox.config.cli.parser import DEFAULT_VERBOSITY, Parsed, ToxParser
 from tox.config.loader.memory import MemoryLoader
 from tox.plugin import impl
 from tox.session.cmd.run.common import env_run_create_flags
-from tox.session.cmd.run.parallel import OFF_VALUE, parallel_flags, run_parallel
+from tox.session.cmd.run.parallel import OFF_VALUE, legacy_should_use_parallel, parallel_flags, run_parallel
 from tox.session.cmd.run.sequential import run_sequential
 from tox.session.env_select import CliEnv, EnvSelector, register_env_select_flags
 
@@ -112,7 +112,7 @@ def legacy(state: State) -> int:
             option.env = CliEnv(["py"])
         option.devenv_path = Path(option.devenv_path)
         return devenv(state)
-    if option.parallel != 0:  # only 0 means sequential
+    if legacy_should_use_parallel(option):
         return run_parallel(state)
     return run_sequential(state)
 
