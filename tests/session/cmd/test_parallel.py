@@ -351,3 +351,245 @@ def test_no_capture_short_flag_with_parallel_fails(tox_project: ToxProjectCreato
     ini = "[testenv]\npackage=skip\ncommands=python --version"
     result = tox_project({"tox.ini": ini}).run("p", "-e", "py", "-i")
     result.assert_failed()
+
+
+def test_run_parallel_p_zero_uses_auto(tox_project: ToxProjectCreator, mocker: MockerFixture) -> None:
+    """In run-parallel entry, `-p 0` means auto-detect CPUs (parallel execution)."""
+    mocked = mocker.patch.object(parallel, "execute")
+
+    tox_project({"tox.ini": ""}).run("p", "-p", "0", "-e", "py")
+
+    mocked.assert_called_once()
+    max_workers = mocked.call_args[1]["max_workers"]
+    assert max_workers == auto_detect_cpus()
+    assert max_workers > 0
+
+
+def test_legacy_p_zero_uses_sequential(tox_project: ToxProjectCreator, mocker: MockerFixture) -> None:
+    """In legacy entry, `-p 0` means sequential execution (turn off parallel)."""
+    run_sequential = mocker.patch("tox.session.cmd.legacy.run_sequential")
+    run_parallel = mocker.patch("tox.session.cmd.legacy.run_parallel")
+
+    tox_project({"tox.ini": ""}).run("le", "-p", "0", "-e", "py")
+
+    assert run_sequential.call_count == 1
+    assert run_parallel.call_count == 0
+
+
+def test_run_parallel_default_is_auto(tox_project: ToxProjectCreator, mocker: MockerFixture) -> None:
+    """run-parallel default is auto (parallel)."""
+    mocked = mocker.patch.object(parallel, "execute")
+
+    tox_project({"tox.ini": ""}).run("p", "-e", "py")
+
+    mocked.assert_called_once()
+    assert mocked.call_args[1]["max_workers"] == auto_detect_cpus()
+
+
+def test_legacy_default_is_sequential(tox_project: ToxProjectCreator, mocker: MockerFixture) -> None:
+    """legacy default is sequential (no parallel flag)."""
+    run_sequential = mocker.patch("tox.session.cmd.legacy.run_sequential")
+    run_parallel = mocker.patch("tox.session.cmd.legacy.run_parallel")
+
+    tox_project({"tox.ini": ""}).run("le", "-e", "py")
+
+    assert run_sequential.call_count == 1
+    assert run_parallel.call_count == 0
+
+
+def test_run_parallel_p_all_is_none(tox_project: ToxProjectCreator, mocker: MockerFixture) -> None:
+    """`-p all` means unlimited workers (None)."""
+    mocked = mocker.patch.object(parallel, "execute")
+
+    tox_project({"tox.ini": ""}).run("p", "-p", "all", "-e", "py")
+
+    mocked.assert_called_once()
+    assert mocked.call_args[1]["max_workers"] is None
+
+
+def test_run_parallel_p_auto_is_cpu_count(tox_project: ToxProjectCreator, mocker: MockerFixture) -> None:
+    """`-p auto` means auto-detect CPUs."""
+    mocked = mocker.patch.object(parallel, "execute")
+
+    tox_project({"tox.ini": ""}).run("p", "-p", "auto", "-e", "py")
+
+    mocked.assert_called_once()
+    assert mocked.call_args[1]["max_workers"] == auto_detect_cpus()
+
+
+def test_run_parallel_p_number_passthrough(tox_project: ToxProjectCreator, mocker: MockerFixture) -> None:
+    """`-p N` passes through N as max_workers."""
+    mocked = mocker.patch.object(parallel, "execute")
+
+    tox_project({"tox.ini": ""}).run("p", "-p", "2", "-e", "py")
+
+    mocked.assert_called_once()
+    assert mocked.call_args[1]["max_workers"] == 2
+
+
+def test_legacy_p_all_uses_parallel(tox_project: ToxProjectCreator, mocker: MockerFixture) -> None:
+    """legacy `-p all` uses parallel execution."""
+    run_sequential = mocker.patch("tox.session.cmd.legacy.run_sequential")
+    run_parallel = mocker.patch("tox.session.cmd.legacy.run_parallel")
+
+    tox_project({"tox.ini": ""}).run("le", "-p", "all", "-e", "py")
+
+    assert run_sequential.call_count == 0
+    assert run_parallel.call_count == 1
+
+
+def test_legacy_p_auto_uses_parallel(tox_project: ToxProjectCreator, mocker: MockerFixture) -> None:
+    """legacy `-p auto` uses parallel execution."""
+    run_sequential = mocker.patch("tox.session.cmd.legacy.run_sequential")
+    run_parallel = mocker.patch("tox.session.cmd.legacy.run_parallel")
+
+    tox_project({"tox.ini": ""}).run("le", "-p", "auto", "-e", "py")
+
+    assert run_sequential.call_count == 0
+    assert run_parallel.call_count == 1
+
+
+def test_legacy_p_number_uses_parallel(tox_project: ToxProjectCreator, mocker: MockerFixture) -> None:
+    """legacy `-p N` (N>0) uses parallel execution."""
+    run_sequential = mocker.patch("tox.session.cmd.legacy.run_sequential")
+    run_parallel = mocker.patch("tox.session.cmd.legacy.run_parallel")
+
+    tox_project({"tox.ini": ""}).run("le", "-p", "2", "-e", "py")
+
+    assert run_sequential.call_count == 0
+    assert run_parallel.call_count == 1
+
+
+def test_run_parallel_default_spinner_enabled(tox_project: ToxProjectCreator, mocker: MockerFixture) -> None:
+    """Default: spinner enabled, live disabled."""
+    mocked = mocker.patch.object(parallel, "execute")
+
+    tox_project({"tox.ini": ""}).run("p", "-e", "py")
+
+    mocked.assert_called_once()
+    assert mocked.call_args[1]["has_spinner"] is True
+    assert mocked.call_args[1]["live"] is False
+
+
+def test_run_parallel_live_enables_live_disables_spinner(
+    tox_project: ToxProjectCreator, mocker: MockerFixture
+) -> None:
+    """`--parallel-live` enables live output and disables spinner."""
+    mocked = mocker.patch.object(parallel, "execute")
+
+    tox_project({"tox.ini": ""}).run("p", "-e", "py", "--parallel-live")
+
+    mocked.assert_called_once()
+    assert mocked.call_args[1]["has_spinner"] is False
+    assert mocked.call_args[1]["live"] is True
+
+
+def test_run_parallel_no_spinner_disables_spinner(
+    tox_project: ToxProjectCreator, mocker: MockerFixture
+) -> None:
+    """`--parallel-no-spinner` disables spinner."""
+    mocked = mocker.patch.object(parallel, "execute")
+
+    tox_project({"tox.ini": ""}).run("p", "-e", "py", "--parallel-no-spinner")
+
+    mocked.assert_called_once()
+    assert mocked.call_args[1]["has_spinner"] is False
+    assert mocked.call_args[1]["live"] is False
+
+
+def test_run_parallel_both_flags_disable_spinner(tox_project: ToxProjectCreator, mocker: MockerFixture) -> None:
+    """Both flags: spinner disabled, live enabled."""
+    mocked = mocker.patch.object(parallel, "execute")
+
+    tox_project({"tox.ini": ""}).run("p", "-e", "py", "--parallel-live", "--parallel-no-spinner")
+
+    mocked.assert_called_once()
+    assert mocked.call_args[1]["has_spinner"] is False
+    assert mocked.call_args[1]["live"] is True
+
+
+def test_legacy_parallel_live_flags(tox_project: ToxProjectCreator, mocker: MockerFixture) -> None:
+    """legacy with -p and --parallel-live should pass flags to run_parallel."""
+    mocked = mocker.patch.object(parallel, "execute")
+
+    tox_project({"tox.ini": ""}).run("le", "-p", "2", "-e", "py", "--parallel-live")
+
+    mocked.assert_called_once()
+    assert mocked.call_args[1]["has_spinner"] is False
+    assert mocked.call_args[1]["live"] is True
+
+
+def test_legacy_no_capture_with_parallel_fails(tox_project: ToxProjectCreator) -> None:
+    """legacy `-p N` with `--no-capture` should fail."""
+    ini = "[testenv]\npackage=skip\ncommands=python --version"
+    result = tox_project({"tox.ini": ini}).run("le", "-p", "2", "-e", "py", "--no-capture")
+    result.assert_failed()
+    assert "--no-capture cannot be used with parallel mode" in str(result.code)
+
+
+def test_legacy_no_capture_without_parallel_works(tox_project: ToxProjectCreator) -> None:
+    """legacy without `-p` and with `--no-capture` should work (sequential)."""
+    ini = "[testenv]\npackage=skip\ncommands=python -c 'print(\"hello\")'"
+    project = tox_project({"tox.ini": ini})
+    execute_calls = project.patch_execute(lambda _r: 0)
+    result = project.run("le", "-e", "py", "--no-capture")
+    result.assert_success()
+    assert execute_calls.call_count > 0
+
+
+def test_legacy_p_all_no_capture_fails(tox_project: ToxProjectCreator) -> None:
+    """legacy `-p all` with `--no-capture` should fail."""
+    ini = "[testenv]\npackage=skip\ncommands=python --version"
+    result = tox_project({"tox.ini": ini}).run("le", "-p", "all", "-e", "py", "--no-capture")
+    result.assert_failed()
+    assert "--no-capture cannot be used with parallel mode" in str(result.code)
+
+
+def test_run_always_sequential(tox_project: ToxProjectCreator, mocker: MockerFixture) -> None:
+    """`tox run` always uses sequential execution (max_workers=1)."""
+    mocked = mocker.patch("tox.session.cmd.run.sequential.execute")
+
+    tox_project({"tox.ini": ""}).run("r", "-e", "py")
+
+    mocked.assert_called_once()
+    assert mocked.call_args[1]["max_workers"] == 1
+    assert mocked.call_args[1]["live"] is True
+
+
+def test_run_fail_fast_sequential(tox_project: ToxProjectCreator) -> None:
+    """`tox run --fail-fast` should execute sequentially and stop on first failure."""
+    proj = tox_project({
+        "tox.toml": """
+        [env_run_base]
+        package = "skip"
+        [env.env1]
+        commands = [["python", "-c", "print('env1'); exit(0)"]]
+        [env.env2]
+        commands = [["python", "-c", "print('env2'); exit(1)"]]
+        [env.env3]
+        commands = [["python", "-c", "print('env3'); exit(0)"]]
+        """
+    })
+    result = proj.run("r", "-e", "env1,env2,env3", "--fail-fast")
+    assert result.code != 0
+    assert "env1" in result.out
+    assert "env2" in result.out
+    assert "env3" not in result.out or "SKIP" in result.out
+
+
+def test_run_does_not_support_parallel_flag(tox_project: ToxProjectCreator) -> None:
+    """`tox run` does not accept `-p` flag (should fail with unrecognized argument)."""
+    result = tox_project({"tox.ini": ""}).run("r", "-p", "2", "-e", "py")
+    result.assert_failed()
+    assert "unrecognized arguments" in result.out
+
+
+def test_legacy_p_no_arg_uses_parallel(tox_project: ToxProjectCreator, mocker: MockerFixture) -> None:
+    """legacy `-p` (no argument) uses parallel execution."""
+    run_sequential = mocker.patch("tox.session.cmd.legacy.run_sequential")
+    run_parallel = mocker.patch("tox.session.cmd.legacy.run_parallel")
+
+    tox_project({"tox.ini": ""}).run("le", "-p", "-e", "py")
+
+    assert run_sequential.call_count == 0
+    assert run_parallel.call_count == 1
