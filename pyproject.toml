@@ -225,6 +225,7 @@ ini_options.verbosity_assertions = 2
 ini_options.markers = [
   "integration: marks tests as integration tests requiring external services (deselect with '-m \"not integration\"')",
   "slow: marks tests as slow (>1s) (deselect with '-m \"not slow\"')",
+  "cli_contract: marks tests as CLI behavior contract tests (run with '-m cli_contract')",
 ]
 ini_options.filterwarnings = [
   "error",

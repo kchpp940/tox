@@ -14,6 +14,7 @@ env_list = [
   "pkg_meta",
   "type",
   "type-min",
+  "cli_contract",
 ]
 skip_missing_interpreters = true
 
@@ -199,3 +200,18 @@ skip_install = true
 dependency_groups = [ "release" ]
 pass_env = [ "GH_TOKEN" ]
 commands = [ [ "python", "{tox_root}/tasks/release.py", "--version", "{posargs}" ] ]
+
+[env.cli_contract]
+description = "run CLI behavior contract tests to prevent behavior drift"
+package = "editable"
+dependency_groups = [ "test" ]
+commands = [
+  [
+    "pytest",
+    "-m",
+    "cli_contract",
+    "-v",
+    "--no-cov",
+    { replace = "posargs", default = [], extend = true },
+  ],
+]
