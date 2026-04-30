@@ -189,7 +189,6 @@ def test_parallel_no_spinner(tox_project: ToxProjectCreator) -> None:
         max_workers=auto_detect_cpus(),
         has_spinner=False,
         live=False,
-        parallel_fail_fast=False,
     )
 
 
@@ -203,7 +202,6 @@ def test_parallel_no_spinner_with_parallel(tox_project: ToxProjectCreator) -> No
         max_workers=2,
         has_spinner=False,
         live=False,
-        parallel_fail_fast=False,
     )
 
 
@@ -221,7 +219,6 @@ def test_parallel_no_spinner_ci(
         max_workers=auto_detect_cpus(),
         has_spinner=False,
         live=False,
-        parallel_fail_fast=False,
     )
 
 
@@ -244,7 +241,6 @@ def test_parallel_no_spinner_legacy_with_parallel(tox_project: ToxProjectCreator
         max_workers=None,
         has_spinner=False,
         live=False,
-        parallel_fail_fast=False,
     )
 
 
@@ -270,256 +266,4 @@ def test_no_capture_with_parallel_fails(tox_project: ToxProjectCreator) -> None:
 def test_no_capture_short_flag_with_parallel_fails(tox_project: ToxProjectCreator) -> None:
     ini = "[testenv]\npackage=skip\ncommands=python --version"
     result = tox_project({"tox.ini": ini}).run("p", "-e", "py", "-i")
-    result.assert_failed()
-
-
-def test_parallel_fail_fast_flag_help(tox_project: ToxProjectCreator) -> None:
-    result = tox_project({"tox.ini": ""}).run("p", "-h")
-    result.assert_success()
-    assert "--parallel-fail-fast" in result.out
-    assert "stop scheduling new environments after the first failure" in result.out
-
-
-def test_parallel_fail_fast_stops_scheduling(tox_project: ToxProjectCreator) -> None:
-    proj = tox_project({
-        "tox.toml": """
-        [env_run_base]
-        package = "skip"
-        [env.env1]
-        commands = [["python", "-c", "print('env1'); exit(0)"]]
-        [env.env2]
-        depends = ["env1"]
-        commands = [["python", "-c", "print('env2'); exit(1)"]]
-        [env.env3]
-        depends = ["env2"]
-        commands = [["python", "-c", "print('env3'); exit(0)"]]
-        [env.env4]
-        depends = ["env3"]
-        commands = [["python", "-c", "print('env4'); exit(0)"]]
-        """
-    })
-    result = proj.run("p", "-e", "env1,env2,env3,env4", "--parallel-fail-fast", "-p", "1")
-    result.assert_failed()
-    assert "env1: OK" in result.out
-    assert "env2: FAIL" in result.out
-    assert "env3: SKIP" in result.out
-    assert "env4: SKIP" in result.out
-    assert "Stopped scheduling new environments due to parallel-fail-fast" in result.out
-    assert "Skipped: env3, env4" in result.out
-
-
-def test_parallel_fail_fast_with_tox_p_shortcut(tox_project: ToxProjectCreator) -> None:
-    proj = tox_project({
-        "tox.toml": """
-        [env_run_base]
-        package = "skip"
-        [env.env1]
-        commands = [["python", "-c", "exit(0)"]]
-        [env.env2]
-        depends = ["env1"]
-        commands = [["python", "-c", "exit(1)"]]
-        [env.env3]
-        depends = ["env2"]
-        commands = [["python", "-c", "exit(0)"]]
-        """
-    })
-    result = proj.run("p", "-e", "env1,env2,env3", "--parallel-fail-fast", "-p", "1")
-    result.assert_failed()
-    assert "env1: OK" in result.out
-    assert "env2: FAIL" in result.out
-    assert "env3: SKIP" in result.out
-    assert "Stopped scheduling new environments due to parallel-fail-fast" in result.out
-
-
-def test_parallel_fail_fast_exit_code(tox_project: ToxProjectCreator) -> None:
-    proj = tox_project({
-        "tox.toml": """
-        [env_run_base]
-        package = "skip"
-        [env.pass_env]
-        commands = [["python", "-c", "exit(0)"]]
-        [env.fail_env]
-        depends = ["pass_env"]
-        commands = [["python", "-c", "exit(1)"]]
-        [env.never_run]
-        depends = ["fail_env"]
-        commands = [["python", "-c", "exit(0)"]]
-        """
-    })
-    result = proj.run("p", "-e", "pass_env,fail_env,never_run", "--parallel-fail-fast", "-p", "1")
-    assert result.code != 0
-    assert "pass_env: OK" in result.out
-    assert "fail_env: FAIL" in result.out
-    assert "never_run: SKIP" in result.out
-
-
-def test_without_parallel_fail_fast_schedules_all(tox_project: ToxProjectCreator) -> None:
-    proj = tox_project({
-        "tox.toml": """
-        [env_run_base]
-        package = "skip"
-        [env.env1]
-        commands = [["python", "-c", "exit(0)"]]
-        [env.env2]
-        depends = ["env1"]
-        commands = [["python", "-c", "exit(1)"]]
-        [env.env3]
-        depends = ["env2"]
-        commands = [["python", "-c", "exit(0)"]]
-        """
-    })
-    result = proj.run("p", "-e", "env1,env2,env3", "-p", "1")
-    result.assert_failed()
-    assert "env1: OK" in result.out
-    assert "env2: FAIL" in result.out
-    assert "env3: SKIP" not in result.out
-    assert "Stopped scheduling new environments due to parallel-fail-fast" not in result.out
-
-
-def test_parallel_fail_fast_respects_ignore_outcome(tox_project: ToxProjectCreator) -> None:
-    proj = tox_project({
-        "tox.toml": """
-        [env_run_base]
-        package = "skip"
-        [env.env1]
-        commands = [["python", "-c", "exit(0)"]]
-        [env.env2]
-        depends = ["env1"]
-        ignore_outcome = true
-        commands = [["python", "-c", "exit(1)"]]
-        [env.env3]
-        depends = ["env2"]
-        commands = [["python", "-c", "exit(0)"]]
-        """
-    })
-    result = proj.run("p", "-e", "env1,env2,env3", "--parallel-fail-fast", "-p", "1")
-    result.assert_success()
-    assert "env1: OK" in result.out
-    assert "env2: IGNORED FAIL" in result.out
-    assert "env3: OK" in result.out
-    assert "Stopped scheduling new environments due to parallel-fail-fast" not in result.out
-
-
-def test_parallel_fail_fast_with_no_spinner(tox_project: ToxProjectCreator) -> None:
-    proj = tox_project({
-        "tox.toml": """
-        [env_run_base]
-        package = "skip"
-        [env.env1]
-        commands = [["python", "-c", "exit(0)"]]
-        [env.env2]
-        depends = ["env1"]
-        commands = [["python", "-c", "exit(1)"]]
-        [env.env3]
-        depends = ["env2"]
-        commands = [["python", "-c", "exit(0)"]]
-        """
-    })
-    result = proj.run("p", "-e", "env1,env2,env3", "--parallel-fail-fast", "--parallel-no-spinner", "-p", "1")
-    result.assert_failed()
-    assert "env1: OK" in result.out
-    assert "env2: FAIL" in result.out
-    assert "env3: SKIP" in result.out
-    assert "Stopped scheduling new environments due to parallel-fail-fast" in result.out
-
-
-def test_parallel_fail_fast_with_parallel_live(tox_project: ToxProjectCreator) -> None:
-    proj = tox_project({
-        "tox.toml": """
-        [env_run_base]
-        package = "skip"
-        [env.env1]
-        commands = [["python", "-c", "print('env1'); exit(0)"]]
-        [env.env2]
-        depends = ["env1"]
-        commands = [["python", "-c", "print('env2'); exit(1)"]]
-        [env.env3]
-        depends = ["env2"]
-        commands = [["python", "-c", "print('env3'); exit(0)"]]
-        """
-    })
-    result = proj.run("p", "-e", "env1,env2,env3", "--parallel-fail-fast", "--parallel-live", "-p", "1")
-    result.assert_failed()
-    assert "env1" in result.out
-    assert "env2" in result.out
-    assert "env3: SKIP" in result.out
-    assert "Stopped scheduling new environments due to parallel-fail-fast" in result.out
-
-
-def test_parallel_fail_fast_with_p_all(tox_project: ToxProjectCreator) -> None:
-    proj = tox_project({
-        "tox.toml": """
-        [env_run_base]
-        package = "skip"
-        [env.env1]
-        commands = [["python", "-c", "exit(0)"]]
-        [env.env2]
-        depends = ["env1"]
-        commands = [["python", "-c", "exit(1)"]]
-        [env.env3]
-        depends = ["env2"]
-        commands = [["python", "-c", "exit(0)"]]
-        """
-    })
-    result = proj.run("p", "-e", "env1,env2,env3", "--parallel-fail-fast", "-p", "all")
-    result.assert_failed()
-    assert "env1: OK" in result.out
-    assert "env2: FAIL" in result.out
-    assert "env3: SKIP" in result.out
-    assert "Stopped scheduling new environments due to parallel-fail-fast" in result.out
-
-
-def test_parallel_fail_fast_with_p_auto(tox_project: ToxProjectCreator) -> None:
-    proj = tox_project({
-        "tox.toml": """
-        [env_run_base]
-        package = "skip"
-        [env.env1]
-        commands = [["python", "-c", "exit(0)"]]
-        [env.env2]
-        depends = ["env1"]
-        commands = [["python", "-c", "exit(1)"]]
-        [env.env3]
-        depends = ["env2"]
-        commands = [["python", "-c", "exit(0)"]]
-        """
-    })
-    result = proj.run("p", "-e", "env1,env2,env3", "--parallel-fail-fast", "-p", "auto")
-    result.assert_failed()
-    assert "env1: OK" in result.out
-    assert "env2: FAIL" in result.out
-    assert "env3: SKIP" in result.out
-    assert "Stopped scheduling new environments due to parallel-fail-fast" in result.out
-
-
-def test_parallel_fail_fast_with_p_2(tox_project: ToxProjectCreator) -> None:
-    proj = tox_project({
-        "tox.toml": """
-        [env_run_base]
-        package = "skip"
-        [env.env1]
-        commands = [["python", "-c", "exit(0)"]]
-        [env.env2]
-        depends = ["env1"]
-        commands = [["python", "-c", "exit(1)"]]
-        [env.env3]
-        depends = ["env2"]
-        commands = [["python", "-c", "exit(0)"]]
-        [env.env4]
-        depends = ["env3"]
-        commands = [["python", "-c", "exit(0)"]]
-        """
-    })
-    result = proj.run("p", "-e", "env1,env2,env3,env4", "--parallel-fail-fast", "-p", "2")
-    result.assert_failed()
-    assert "env1: OK" in result.out
-    assert "env2: FAIL" in result.out
-    assert "env3: SKIP" in result.out
-    assert "env4: SKIP" in result.out
-    assert "Stopped scheduling new environments due to parallel-fail-fast" in result.out
-
-
-def test_no_capture_with_parallel_fail_fast_still_fails(tox_project: ToxProjectCreator) -> None:
-    ini = "[testenv]\npackage=skip\ncommands=python --version"
-    result = tox_project({"tox.ini": ini}).run("p", "-e", "py", "--no-capture", "--parallel-fail-fast")
     result.assert_failed()

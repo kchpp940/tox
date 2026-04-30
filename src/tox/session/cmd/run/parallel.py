@@ -81,13 +81,6 @@ def parallel_flags(
         default=default_spinner,
         help="disable the spinner when running in parallel, enabled by default in CI",
     )
-    our.add_argument(
-        "--parallel-fail-fast",
-        action="store_true",
-        dest="parallel_fail_fast",
-        default=False,
-        help="stop scheduling new environments after the first failure, but let already running environments finish",
-    )
 
 
 def run_parallel(state: State) -> int:
@@ -101,5 +94,4 @@ def run_parallel(state: State) -> int:
         max_workers=auto_detect_cpus() if option.parallel == 0 else option.parallel,
         has_spinner=option.parallel_no_spinner is False and option.parallel_live is False,
         live=option.parallel_live,
-        parallel_fail_fast=option.parallel_fail_fast,
     )

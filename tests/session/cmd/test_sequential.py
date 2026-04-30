@@ -828,15 +828,3 @@ def test_second_interrupt_stops_post_commands(tox_project: ToxProjectCreator, tm
     assert marker_post_start.exists(), "commands_post should have started"
     assert not marker_post_end.exists(), "second SIGINT should have stopped commands_post"
     assert "second interrupt received" in out
-
-
-def test_run_subcommand_does_not_accept_parallel_fail_fast(tox_project: ToxProjectCreator) -> None:
-    ini = "[testenv]\npackage=skip\ncommands=python --version"
-    result = tox_project({"tox.ini": ini}).run("r", "-e", "py", "--parallel-fail-fast")
-    result.assert_failed()
-
-
-def test_sequential_help_does_not_have_parallel_fail_fast(tox_project: ToxProjectCreator) -> None:
-    result = tox_project({"tox.ini": ""}).run("r", "-h")
-    result.assert_success()
-    assert "--parallel-fail-fast" not in result.out

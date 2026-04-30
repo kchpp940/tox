@@ -187,30 +187,3 @@ def test_legacy_cli_flags(tox_project: ToxProjectCreator, mocker: MockerFixture)
     v_env = virtualenv_session.call_args_list[0][1]["env"]
     assert v_env["VIRTUALENV_SYSTEM_SITE_PACKAGES"] == "True"
     assert v_env["VIRTUALENV_COPIES"] == "True"
-
-
-def test_legacy_p0_with_parallel_fail_fast_runs_all_envs(tox_project: ToxProjectCreator) -> None:
-    proj = tox_project({
-        "tox.toml": """
-        [env_run_base]
-        package = "skip"
-        [env.env1]
-        commands = [["python", "-c", "exit(0)"]]
-        [env.env2]
-        commands = [["python", "-c", "exit(1)"]]
-        [env.env3]
-        commands = [["python", "-c", "exit(0)"]]
-        """
-    })
-    result = proj.run("-p", "0", "--parallel-fail-fast", "-e", "env1,env2,env3")
-    result.assert_failed()
-    assert "env1: OK" in result.out
-    assert "env2: FAIL" in result.out
-    assert "env3: OK" in result.out
-    assert "Stopped scheduling new environments due to parallel-fail-fast" not in result.out
-
-
-def test_legacy_help_includes_parallel_fail_fast(tox_project: ToxProjectCreator) -> None:
-    result = tox_project({"tox.ini": ""}).run("le", "-h")
-    result.assert_success()
-    assert "--parallel-fail-fast" in result.out
